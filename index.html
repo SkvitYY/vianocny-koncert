@@ -711,7 +711,7 @@
       <button class="paper-btn" id="startBtn" type="button">Začať</button>
       <p class="sound-hint">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6 9H2v6h4l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/></svg>
-        zapni si zvuk
+        zapni si zvuk <span style="opacity:.5">· v7</span>
       </p>
     </section>
 
@@ -958,18 +958,32 @@
     }
     // Pustí Radkovu písničku; vrátí slib, který se splní, až dohraje
     // Vrátí { done: slib, který se splní po dohrání } nebo null, když telefon chce ještě klepnutí
-    function playSong() {
-      if (!song || !songOk) return Promise.resolve({ done: playFallback() });
+    var songStart = null; // slib: true = hraje, false = nepustilo se
+    function startSong() {
+      if (!song || !songOk) { songStart = Promise.resolve(false); return songStart; }
       songWanted = true;
-      song.currentTime = 0;
+      try { song.currentTime = 0; } catch (e) {}
       song.muted = muted;
-      var started = function () { return { done: new Promise(function (r) { song.onended = r; }) }; };
-      return song.play().then(started, function (err) {
-        if (err && err.name === 'NotAllowedError') return null; // telefon chce klepnutí → tlačítko
-        if (song.error) { songOk = false; return { done: playFallback() }; } // soubor opravdu chybí
-        // přerušené spuštění (AbortError apod.) – zkusit znovu, jinak tlačítko
-        return wait(400).then(function () { return song.play().then(started, function () { return null; }); });
-      });
+      var p = song.play();
+      songStart = p ? p.then(function () { return true; }, function () { return false; }) : Promise.resolve(true);
+      return songStart;
+    }
+    function songLead() { return SONG_DATA && SONG_DATA.lead || 7; }
+    // Čeká, až v nahrávce skončí úvodní ticho; vrátí {done} nebo null, když se nepustila
+    async function playSong() {
+      var ok = songStart ? await songStart : false;
+      if (!ok) return null;
+      while (!song.paused && song.currentTime < songLead() - .05) await wait(40);
+      return { done: new Promise(function (r) { if (song.ended) r(); else song.onended = r; }) };
+    }
+    function playSongInTap() { // záchrana: pustit rovnou od zpěvu
+      songOk = true;
+      try { song.currentTime = songLead() - .3; } catch (e) {}
+      song.muted = muted;
+      var p = song.play();
+      return Promise.resolve(p).then(function () {
+        return { done: new Promise(function (r) { song.onended = r; }) };
+      }, function () { return { done: wait(500) }; });
     }
     // Data k nahrávce (pusa, kašel, brýle) – vyrábí tools/sestav_pisnicku.py
     var SONG_DATA = null;
@@ -1282,7 +1296,7 @@
           $('playBtn').onclick = null;
           sfx.click();
           audio();
-          unlockSong(); // v klepnutí, aby se písnička na iPhonu pustila i později sama
+          startSong(); // iPhone pustí hudbu jen přímo v klepnutí
           resolve();
         };
       });
@@ -1292,7 +1306,6 @@
       // Vika hned zvedne ruce nad hlavu a začne tancovat
       setFace('sklebi');
       vika.classList.add('hands-up', 'dance');
-      sfx.party();
 
       // 3) Přiletí mikrofon před Radka a vedle něj basák
       await flyIn(mic, -40, -130, -260, 1000);
@@ -1304,9 +1317,10 @@
       await wait(900);
       sfx.micTap();
       await say('Raz, dva… skúška.', { wait: false });
-      await wait(1500);
+      await wait(1200);
       await say('Táto je pre teba.', { wait: false });
-      await wait(1400);
+      // počkat na nahrávku: zpěv (kašel) začíná po úvodním tichu
+      while (songStart && !song.paused && song.currentTime < songLead() - .35) await wait(40);
       bubble.hidden = true;
 
       // 4) Radek zpívá, hraje jeho nahrávka
@@ -1319,7 +1333,7 @@
       var notes = setInterval(function () { floaty(amp); }, 480);
       var playing = await playSong();
       if (playing === null) { // telefon nepustil hudbu sám – ještě jedno klepnutí
-        playing = await choice('Pustiť pesničku', playSong);
+        playing = await choice('Pustiť pesničku', playSongInTap);
       }
       // Během písničky: pusa podle hlasu, kašel, střídání Vičiných výrazů po frázích, na konci brýle
       var live = SONG_DATA && song && songOk;
@@ -1328,7 +1342,7 @@
       var fired = {}, jaw = $('jaw'), lastLvl = -1;
       var follow = function () {
         if (!live || song.paused && song.currentTime > 0 && song.ended) return;
-        var t = song.currentTime, d = SONG_DATA;
+        var d = SONG_DATA, t = song.currentTime - (d.lead || 0);
         var lvl = +(d.mouth[Math.floor(t * d.fps)] || 0);
         if (lvl !== lastLvl) { lastLvl = lvl; jaw.style.setProperty('--jaw', (lvl * .42) + 'cqw'); }
         d.cough.forEach(function (c, i) { if (t >= c && !fired['c' + i]) { fired['c' + i] = 1; cough(); } });
@@ -1443,11 +1457,8 @@
       puff(hero.querySelector('.head'), 6);
       sfx.swish();
       await say('Tak, a teraz poriadna vianočná párty!', { wait: false });
-      await wait(1300);
+      await choice('Tancovať! 💃', playDance); // iPhone: hudba jen přímo z klepnutí
       bubble.hidden = true;
-
-      var danced = await playDance();
-      if (!danced) await choice('Tancovať!', playDance);
       party();
       await wait(3800);
       $('end').hidden = false;
@@ -1455,16 +1466,15 @@
     }
 
     function playDance() {
-      if (!dance) return Promise.resolve(true);
+      if (!dance) return;
       dance.__wanted = true;
-      dance.currentTime = 0;
+      try { dance.currentTime = 0; } catch (e) {}
       dance.muted = muted;
-      return dance.play().then(function () {
-        var np = $('np');
-        np.innerHTML = '♪ ' + TANEC_NAZEV + '<small>naša pesnička</small>';
-        np.hidden = false;
-        return true;
-      }, function (err) { return !(err && err.name === 'NotAllowedError'); });
+      var p = dance.play();
+      if (p) p.catch(function () {});
+      var np = $('np');
+      np.innerHTML = '♪ ' + TANEC_NAZEV + '<small>naša pesnička</small>';
+      np.hidden = false;
     }
     function party() {
       confetti(90);
@@ -1483,12 +1493,11 @@
       e.stopPropagation();
       audio();
       sfx.click();
-      song = new BufPlayer();
+      song = new Audio();
       song.preload = 'auto';
       song.addEventListener('error', function () { songOk = false; });
       song.src = PISNICKA;
-      dance = new BufPlayer();
-      dance._vol = .45; // závěrečná písnička tišeji, ať se nelekne
+      dance = new Audio(); // tanec.mp3 je už v souboru ztlumený na polovinu
       dance.preload = 'auto';
       dance.src = TANEC;
       clap = new BufPlayer();
