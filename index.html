@@ -762,14 +762,102 @@
     var songWanted = false; // písnička má hrát – odemykání ji už nesmí zastavit
     function audio() {
       if (!ctx) {
+        // iPhone: hrát i s přepínačem ztlumení na boku (jako hudba, ne jako zvuky aplikace)
+        try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {}
         ctx = new (window.AudioContext || window.webkitAudioContext)();
         master = ctx.createGain();
         master.gain.value = .55;
         master.connect(ctx.destination);
+        // tichý zvuk v klepnutí – starší iPhony tím odemknou zvuk
+        var b = ctx.createBuffer(1, 1, 22050), s0 = ctx.createBufferSource();
+        s0.buffer = b; s0.connect(ctx.destination); s0.start(0);
       }
-      if (ctx.state === 'suspended') ctx.resume();
+      if (ctx.state === 'suspended' || ctx.state === 'interrupted') ctx.resume();
+      BufPlayer.all.forEach(function (p) { p.decode(); });
       return ctx;
     }
+    // Nahrávka přehrávaná přes Web Audio, s rozhraním jako <audio> (play, pause, currentTime, ended…)
+    function BufPlayer() {
+      this.paused = true; this.ended = false; this.error = null; this.onended = null;
+      this._muted = false; this._off = 0; this._at = 0; this._srcNode = null; this._buf = null;
+      this._raw = null; this._ready = null; this._err = [];
+      BufPlayer.all.push(this);
+    }
+    BufPlayer.all = [];
+    BufPlayer.prototype = {
+      addEventListener: function (type, fn) { if (type === 'error') this._err.push(fn); },
+      set src(url) {
+        var me = this;
+        this._raw = fetch(url).then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.arrayBuffer(); });
+        this._raw.catch(function (e) { me._fail(e); });
+      },
+      _fail: function (e) { if (this.error) return; this.error = e || new Error('audio'); this._err.forEach(function (f) { f(); }); },
+      decode: function () {
+        var me = this;
+        if (this._ready || !ctx || !this._raw) return this._ready;
+        this._ready = this._raw.then(function (ab) {
+          return new Promise(function (ok, bad) { ctx.decodeAudioData(ab, ok, bad); });
+        }).then(function (buf) {
+          me._buf = buf;
+          me._gain = ctx.createGain();
+          me._gain.gain.value = me._muted ? 0 : 1;
+          me._gain.connect(ctx.destination);
+          return buf;
+        });
+        this._ready.catch(function (e) { me._fail(e); });
+        return this._ready;
+      },
+      get duration() { return this._buf ? this._buf.duration : NaN; },
+      get muted() { return this._muted; },
+      set muted(v) { this._muted = !!v; if (this._gain) this._gain.gain.value = v ? 0 : 1; },
+      get currentTime() {
+        if (this.paused || !ctx) return this._off;
+        return Math.min(this._off + ctx.currentTime - this._at, this.duration || 1e9);
+      },
+      set currentTime(t) {
+        var was = !this.paused;
+        if (was) this._stop();
+        this._off = Math.max(0, t || 0);
+        this.ended = false;
+        if (was) this._start();
+      },
+      _start: function () {
+        var me = this, n = ctx.createBufferSource();
+        n.buffer = this._buf;
+        n.connect(this._gain);
+        n.onended = function () {
+          if (me._srcNode !== n) return;
+          me._srcNode = null; me.paused = true; me.ended = true; me._off = me.duration;
+          if (me.onended) me.onended();
+        };
+        this._at = ctx.currentTime;
+        n.start(0, Math.min(this._off, this._buf.duration - .01));
+        this._srcNode = n;
+        this.paused = false;
+      },
+      _stop: function () {
+        var n = this._srcNode;
+        if (!n) return;
+        this._off = this.currentTime;
+        this._srcNode = null;
+        try { n.stop(); } catch (e) {}
+      },
+      play: function () {
+        var me = this;
+        if (this.error) return Promise.reject(this.error);
+        audio();
+        return this.decode().then(function () {
+          if (!me.paused) return;
+          if (me.ended || me._off >= me.duration - .02) { me._off = 0; me.ended = false; }
+          me._start();
+        });
+      },
+      pause: function () {
+        if (this.paused) return;
+        this._stop();
+        this.paused = true;
+      }
+    };
     function tone(freq, t, dur, type, vol, dest) {
       if (!ctx) return;
       var o = ctx.createOscillator(), g = ctx.createGain();
@@ -866,22 +954,7 @@
     }
     // Prázdné spuštění v klepnutí „odemkne“ písničku na iPhonu pro pozdější automatické přehrání
     function unlockSong() {
-      if (dance && dance.paused && !dance.__unlocked) {
-        dance.__unlocked = true;
-        dance.muted = true;
-        var q = dance.play();
-        if (q) q.then(function () { if (!dance.__wanted) { dance.pause(); dance.currentTime = 0; } dance.muted = muted; }).catch(function () { dance.muted = muted; });
-      }
-      if (clap && clap.paused && !clap.__unlocked) {
-        clap.__unlocked = true;
-        clap.muted = true;
-        var k = clap.play();
-        if (k) k.then(function () { if (!clap.__wanted) { clap.pause(); clap.currentTime = 0; } clap.muted = muted; }).catch(function () { clap.muted = muted; });
-      }
-      if (!song || !songOk || !song.paused || songWanted) return;
-      song.muted = true;
-      var p = song.play();
-      if (p) p.then(function () { if (!songWanted) { song.pause(); song.currentTime = 0; } song.muted = muted; }).catch(function () { song.muted = muted; });
+      audio(); // v klepnutí: odemkne zvuk a připraví nahrávky
     }
     // Pustí Radkovu písničku; vrátí slib, který se splní, až dohraje
     // Vrátí { done: slib, který se splní po dohrání } nebo null, když telefon chce ještě klepnutí
@@ -1414,14 +1487,14 @@
       e.stopPropagation();
       audio();
       sfx.click();
-      song = new Audio();
+      song = new BufPlayer();
       song.preload = 'auto';
       song.addEventListener('error', function () { songOk = false; });
       song.src = PISNICKA;
-      dance = new Audio();
+      dance = new BufPlayer();
       dance.preload = 'auto';
       dance.src = TANEC;
-      clap = new Audio();
+      clap = new BufPlayer();
       clap.preload = 'auto';
       clap.addEventListener('error', function () { clap.__bad = true; });
       clap.src = 'audio/potlesk.mp3'; // skutečný potlesk, CC0 (Wikimedia Commons, Amada44)
