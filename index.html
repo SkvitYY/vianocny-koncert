@@ -754,6 +754,7 @@
 
     // ================== Zvuk (Web Audio, efekty bez souborů) ==================
     var ctx = null, master = null, muted = false, song = null, songOk = true, songGain = null, dance = null;
+    var songWanted = false; // písnička má hrát – odemykání ji už nesmí zastavit
     function audio() {
       if (!ctx) {
         ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -856,17 +857,18 @@
         dance.__unlocked = true;
         dance.muted = true;
         var q = dance.play();
-        if (q) q.then(function () { dance.pause(); dance.currentTime = 0; dance.muted = muted; }).catch(function () { dance.muted = muted; });
+        if (q) q.then(function () { if (!dance.__wanted) { dance.pause(); dance.currentTime = 0; } dance.muted = muted; }).catch(function () { dance.muted = muted; });
       }
-      if (!song || !songOk || !song.paused) return;
+      if (!song || !songOk || !song.paused || songWanted) return;
       song.muted = true;
       var p = song.play();
-      if (p) p.then(function () { song.pause(); song.currentTime = 0; song.muted = muted; }).catch(function () { song.muted = muted; });
+      if (p) p.then(function () { if (!songWanted) { song.pause(); song.currentTime = 0; } song.muted = muted; }).catch(function () { song.muted = muted; });
     }
     // Pustí Radkovu písničku; vrátí slib, který se splní, až dohraje
     // Vrátí { done: slib, který se splní po dohrání } nebo null, když telefon chce ještě klepnutí
     function playSong() {
       if (!song || !songOk) return Promise.resolve({ done: playFallback() });
+      songWanted = true;
       song.currentTime = 0;
       song.muted = muted;
       return song.play().then(function () {
@@ -1259,7 +1261,24 @@
         if (!song.ended) requestAnimationFrame(follow);
       };
       if (live) requestAnimationFrame(follow);
+      var stuckSince = 0, offering = false;
+      var guard = setInterval(function () {
+        if (!song || !songOk || song.ended || document.hidden) { stuckSince = 0; return; }
+        if (song.paused) {
+          if (!stuckSince) stuckSince = Date.now();
+          if (Date.now() - stuckSince > 1200 && !offering) {
+            offering = true;
+            choice('Pustiť pesničku', function () {
+              song.muted = muted;
+              var r = song.play();
+              if (r) r.catch(function () {});
+            }).then(function () { offering = false; stuckSince = 0; });
+          }
+        } else stuckSince = 0;
+      }, 400);
       await playing.done;
+      clearInterval(guard);
+      if (offering) { actBtn.hidden = true; actBtn.onclick = null; }
       jaw.style.setProperty('--jaw', '0');
       hero.classList.remove('talk');
       clearInterval(notes);
@@ -1343,6 +1362,7 @@
 
     function playDance() {
       if (!dance) return Promise.resolve(true);
+      dance.__wanted = true;
       dance.currentTime = 0;
       dance.muted = muted;
       return dance.play().then(function () {
