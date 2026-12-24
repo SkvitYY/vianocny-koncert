@@ -730,6 +730,9 @@
     var PISNICKA = 'audio/pisnicka.mp3';
     var PISNICKA_NAZEV = 'Narodil se Kristus Pán';
     var PISNICKA_KDO = 'spieva Radek';
+    // Na závěrečný tanec: naše písnička (refrén)
+    var TANEC = 'audio/tanec.mp3';
+    var TANEC_NAZEV = 'Repeat It – Martin Garrix & Ed Sheeran';
 
     // ================== Pomocníci ==================
     var $ = function (id) { return document.getElementById(id); };
@@ -750,7 +753,7 @@
     cow.addEventListener('click', function (e) { e.stopPropagation(); sfx.moo(); });
 
     // ================== Zvuk (Web Audio, efekty bez souborů) ==================
-    var ctx = null, master = null, muted = false, song = null, songOk = true, songGain = null;
+    var ctx = null, master = null, muted = false, song = null, songOk = true, songGain = null, dance = null;
     function audio() {
       if (!ctx) {
         ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -849,6 +852,12 @@
     }
     // Prázdné spuštění v klepnutí „odemkne“ písničku na iPhonu pro pozdější automatické přehrání
     function unlockSong() {
+      if (dance && dance.paused && !dance.__unlocked) {
+        dance.__unlocked = true;
+        dance.muted = true;
+        var q = dance.play();
+        if (q) q.then(function () { dance.pause(); dance.currentTime = 0; dance.muted = muted; }).catch(function () { dance.muted = muted; });
+      }
       if (!song || !songOk || !song.paused) return;
       song.muted = true;
       var p = song.play();
@@ -921,17 +930,21 @@
       this.setAttribute('aria-label', muted ? 'Zapnúť zvuk' : 'Vypnúť zvuk');
       if (master) master.gain.value = muted ? 0 : .55;
       if (song) song.muted = muted;
+      if (dance) dance.muted = muted;
     });
-    var songWasPlaying = false;
+    var songWasPlaying = false, danceWasPlaying = false;
     document.addEventListener('visibilitychange', function () {
       if (!ctx) return;
       if (document.hidden) {
         ctx.suspend();
         songWasPlaying = song && !song.paused;
         if (songWasPlaying) song.pause();
+        danceWasPlaying = dance && !dance.paused;
+        if (danceWasPlaying) dance.pause();
       } else {
         ctx.resume();
         if (songWasPlaying) song.play();
+        if (danceWasPlaying) dance.play();
       }
     });
 
@@ -1320,12 +1333,25 @@
       await wait(1300);
       bubble.hidden = true;
 
+      var danced = await playDance();
+      if (!danced) await choice('Tancovať!', playDance);
       party();
       await wait(3800);
       $('end').hidden = false;
       sfx.pop();
     }
 
+    function playDance() {
+      if (!dance) return Promise.resolve(true);
+      dance.currentTime = 0;
+      dance.muted = muted;
+      return dance.play().then(function () {
+        var np = $('np');
+        np.innerHTML = '♪ ' + TANEC_NAZEV + '<small>naša pesnička</small>';
+        np.hidden = false;
+        return true;
+      }, function (err) { return !(err && err.name === 'NotAllowedError'); });
+    }
     function party() {
       sfx.party();
       sfx.bells();
@@ -1351,6 +1377,9 @@
       song.preload = 'auto';
       song.addEventListener('error', function () { songOk = false; });
       song.src = PISNICKA;
+      dance = new Audio();
+      dance.preload = 'auto';
+      dance.src = TANEC;
       try {
         songGain = ctx.createGain();
         ctx.createMediaElementSource(song).connect(songGain);
