@@ -780,7 +780,7 @@
     function BufPlayer() {
       this.paused = true; this.ended = false; this.error = null; this.onended = null;
       this._muted = false; this._off = 0; this._at = 0; this._srcNode = null; this._buf = null;
-      this._raw = null; this._ready = null; this._err = [];
+      this._raw = null; this._ready = null; this._err = []; this._vol = 1;
       BufPlayer.all.push(this);
     }
     BufPlayer.all = [];
@@ -800,7 +800,7 @@
         }).then(function (buf) {
           me._buf = buf;
           me._gain = ctx.createGain();
-          me._gain.gain.value = me._muted ? 0 : 1;
+          me._gain.gain.value = me._muted ? 0 : me._vol;
           me._gain.connect(ctx.destination);
           return buf;
         });
@@ -809,7 +809,7 @@
       },
       get duration() { return this._buf ? this._buf.duration : NaN; },
       get muted() { return this._muted; },
-      set muted(v) { this._muted = !!v; if (this._gain) this._gain.gain.value = v ? 0 : 1; },
+      set muted(v) { this._muted = !!v; if (this._gain) this._gain.gain.value = v ? 0 : this._vol; },
       get currentTime() {
         if (this.paused || !ctx) return this._off;
         return Math.min(this._off + ctx.currentTime - this._at, this.duration || 1e9);
@@ -1467,8 +1467,6 @@
       }, function (err) { return !(err && err.name === 'NotAllowedError'); });
     }
     function party() {
-      sfx.party();
-      sfx.bells();
       confetti(90);
       snow(14);
       tree.classList.add('disco');
@@ -1479,8 +1477,6 @@
       cow.classList.add('dance');
       amp.classList.add('on');
       setInterval(function () { confetti(30); floaty(amp); }, 2600);
-      setInterval(sfx.bells, 2600);
-      setTimeout(function () { sfx.moo(); }, 1200);
     }
 
     $('startBtn').addEventListener('click', function (e) {
@@ -1492,6 +1488,7 @@
       song.addEventListener('error', function () { songOk = false; });
       song.src = PISNICKA;
       dance = new BufPlayer();
+      dance._vol = .45; // závěrečná písnička tišeji, ať se nelekne
       dance.preload = 'auto';
       dance.src = TANEC;
       clap = new BufPlayer();
