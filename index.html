@@ -871,12 +871,12 @@
       songWanted = true;
       song.currentTime = 0;
       song.muted = muted;
-      return song.play().then(function () {
-        return { done: new Promise(function (r) { song.onended = r; }) };
-      }, function (err) {
-        if (err && err.name === 'NotAllowedError') return null;
-        songOk = false;
-        return { done: playFallback() };
+      var started = function () { return { done: new Promise(function (r) { song.onended = r; }) }; };
+      return song.play().then(started, function (err) {
+        if (err && err.name === 'NotAllowedError') return null; // telefon chce klepnutí → tlačítko
+        if (song.error) { songOk = false; return { done: playFallback() }; } // soubor opravdu chybí
+        // přerušené spuštění (AbortError apod.) – zkusit znovu, jinak tlačítko
+        return wait(400).then(function () { return song.play().then(started, function () { return null; }); });
       });
     }
     // Data k nahrávce (pusa, kašel, brýle) – vyrábí tools/sestav_pisnicku.py
@@ -1188,6 +1188,7 @@
           e.stopPropagation();
           $('playBtn').onclick = null;
           sfx.click();
+          audio();
           unlockSong(); // v klepnutí, aby se písnička na iPhonu pustila i později sama
           resolve();
         };
@@ -1400,11 +1401,7 @@
       dance = new Audio();
       dance.preload = 'auto';
       dance.src = TANEC;
-      try {
-        songGain = ctx.createGain();
-        ctx.createMediaElementSource(song).connect(songGain);
-        songGain.connect(master);
-      } catch (err) { songGain = null; }
+      // písnička hraje rovnou (ne přes Web Audio) – na iPhonu by jinak mohla hrát potichu
       unlockSong();
       ['vika-pusa', 'vika-jazyk', 'vika-sklebi', 'minicow'].forEach(function (n) { new Image().src = 'img/' + n + '.webp'; });
       $('title').hidden = true;
