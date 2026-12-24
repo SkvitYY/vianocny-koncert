@@ -758,7 +758,7 @@
     cow.addEventListener('click', function (e) { e.stopPropagation(); sfx.moo(); });
 
     // ================== Zvuk (Web Audio, efekty bez souborů) ==================
-    var ctx = null, master = null, muted = false, song = null, songOk = true, songGain = null, dance = null;
+    var ctx = null, master = null, muted = false, song = null, songOk = true, songGain = null, dance = null, clap = null;
     var songWanted = false; // písnička má hrát – odemykání ji už nesmí zastavit
     function audio() {
       if (!ctx) {
@@ -822,6 +822,14 @@
         }
       },
       applause: function () {
+        if (clap && !clap.__bad) {
+          clap.__wanted = true;
+          clap.currentTime = 0;
+          clap.muted = muted;
+          var c = clap.play();
+          if (c) c.catch(function () { clap.__bad = true; sfx.applause(); });
+          return;
+        }
         if (!ctx) return;
         for (var i = 0; i < 70; i++) noise(ctx.currentTime + Math.random() * 2.4, .05, .25 + Math.random() * .2, 1500 + Math.random() * 2500, 'bandpass');
       },
@@ -863,6 +871,12 @@
         dance.muted = true;
         var q = dance.play();
         if (q) q.then(function () { if (!dance.__wanted) { dance.pause(); dance.currentTime = 0; } dance.muted = muted; }).catch(function () { dance.muted = muted; });
+      }
+      if (clap && clap.paused && !clap.__unlocked) {
+        clap.__unlocked = true;
+        clap.muted = true;
+        var k = clap.play();
+        if (k) k.then(function () { if (!clap.__wanted) { clap.pause(); clap.currentTime = 0; } clap.muted = muted; }).catch(function () { clap.muted = muted; });
       }
       if (!song || !songOk || !song.paused || songWanted) return;
       song.muted = true;
@@ -938,6 +952,7 @@
       if (master) master.gain.value = muted ? 0 : .55;
       if (song) song.muted = muted;
       if (dance) dance.muted = muted;
+      if (clap) clap.muted = muted;
     });
     var songWasPlaying = false, danceWasPlaying = false;
     document.addEventListener('visibilitychange', function () {
@@ -1406,6 +1421,10 @@
       dance = new Audio();
       dance.preload = 'auto';
       dance.src = TANEC;
+      clap = new Audio();
+      clap.preload = 'auto';
+      clap.addEventListener('error', function () { clap.__bad = true; });
+      clap.src = 'audio/potlesk.mp3'; // skutečný potlesk, CC0 (Wikimedia Commons, Amada44)
       // písnička hraje rovnou (ne přes Web Audio) – na iPhonu by jinak mohla hrát potichu
       unlockSong();
       ['vika-pusa', 'vika-jazyk', 'vika-sklebi', 'minicow'].forEach(function (n) { new Image().src = 'img/' + n + '.webp'; });
