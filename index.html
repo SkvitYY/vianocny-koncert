@@ -732,11 +732,11 @@
     // ================== NASTAVENÍ ==================
     // Radkova nahrávka koledy: uložit jako web/audio/pisnicka.mp3 (nebo tools/vlozit_nahravku.py).
     // Teď je tam zástupná melodie Tiché noci z hrací skříňky.
-    var PISNICKA = 'audio/pisnicka.mp3';
+    var PISNICKA = 'audio/pisnicka.mp3?v=7';
     var PISNICKA_NAZEV = 'Narodil se Kristus Pán';
     var PISNICKA_KDO = 'spieva Radek';
     // Na závěrečný tanec: naše písnička (refrén)
-    var TANEC = 'audio/tanec.mp3';
+    var TANEC = 'audio/tanec.mp3?v=7';
     var TANEC_NAZEV = 'Repeat It – Martin Garrix & Ed Sheeran';
 
     // ================== Pomocníci ==================
@@ -987,7 +987,7 @@
     }
     // Data k nahrávce (pusa, kašel, brýle) – vyrábí tools/sestav_pisnicku.py
     var SONG_DATA = null;
-    fetch('audio/pisnicka.json').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { SONG_DATA = d; }, function () {});
+    fetch('audio/pisnicka.json?v=7').then(function (r) { return r.ok ? r.json() : null; }).then(function (d) { SONG_DATA = d; }, function () {});
 
     // Minicow během písně vykoukne zespodu a pokyvuje hlavou do rytmu
     function cowPeek(on) {
@@ -1503,7 +1503,7 @@
       clap = new BufPlayer();
       clap.preload = 'auto';
       clap.addEventListener('error', function () { clap.__bad = true; });
-      clap.src = 'audio/potlesk.mp3'; // skutečný potlesk, CC0 (Wikimedia Commons, Amada44)
+      clap.src = 'audio/potlesk.mp3?v=7'; // skutečný potlesk, CC0 (Wikimedia Commons, Amada44)
       // písnička hraje rovnou (ne přes Web Audio) – na iPhonu by jinak mohla hrát potichu
       unlockSong();
       ['vika-pusa', 'vika-jazyk', 'vika-sklebi', 'minicow'].forEach(function (n) { new Image().src = 'img/' + n + '.webp'; });
